@@ -1,0 +1,945 @@
+\documentclass[12pt]{article}
+\usepackage{graphicx} % Required for inserting images
+\graphicspath{{../images/figures/}{images/figures/}}
+
+\usepackage{times}
+\usepackage{mathptmx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{cite}
+\usepackage[left=0.5in,right=0.5in,top=1in,bottom=1in]{geometry}
+\usepackage{setspace}
+\usepackage{multicol}
+\usepackage{tipa}
+\usepackage{float}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+\Urlmuskip=0mu plus 2mu
+\sloppy
+
+\pagenumbering{gobble}
+\onehalfspacing
+\setlength{\parindent}{0.25in}
+\setlength{\parskip}{0pt}
+
+% Body text scaled to ~80% of the 12pt class default (~9.6pt/11.5pt).
+\renewcommand{\normalsize}{\fontsize{9.6pt}{11.5pt}\selectfont}
+\normalsize
+
+% Centered, bold equation-label command.
+\newcommand{\eqlabel}[1]{%
+    \begin{center}
+        \textbf{#1}
+    \end{center}
+    \vspace{\baselineskip}%
+}
+
+\begin{document}
+
+\begin{center}
+
+{\fontsize{16}{19}\selectfont \bfseries ANALYSIS OF SPATIAL, FOURIER, AND WAVELET-DOMAIN WIENER FILTERING FOR IMAGE DENOISING\par}
+
+\vspace{0.3in}
+
+{\fontsize{12}{14}\selectfont \itshape Ty Hastings, Matthew Warren\par}
+{\fontsize{12}{14}\selectfont \itshape ECEN 447: Digital Image Processing\par}
+
+\vspace{0.3in}
+
+{\fontsize{12}{14}\selectfont Texas A\&M University, 400 Bizzell St, College Station, TX 77843\par}
+{\fontsize{12}{14}\selectfont Email: \{tyhastings129, mcwarren922\}@tamu.edu\par}
+
+\end{center}
+
+\vspace{0.4in}
+
+\begin{center}
+    {\fontsize{14}{17}\selectfont \bfseries INTRODUCTION}
+\end{center}
+
+\noindent Image denoising is a central problem in digital image processing.
+A sensed image is almost never a perfect copy of the scene it captures, and
+the noise from the sensor, transmission, or quantization must be
+removed before the image is useful for further analysis or display [1].
+The Wiener filter, also called the Minimum Mean Squared Error (MMSE) filter,
+is one of the oldest and most general tools for this task. It can be
+applied directly to pixel intensities (spatial, or ``classical,'' Wiener
+filtering), frequency spectrum of the image (Fourier Wiener
+filtering), or coefficients of a wavelet or shearlet decomposition
+of the image (wavelet-domain and shearlet-domain Wiener shrinkage) [1].
+Each of these domains trades off noise suppression against the
+preservation of edges and texture differently, and that trade-off is not
+the same for every noise type or every kind of image content.
+
+\vspace{0.15in}
+
+This project investigates that trade-off directly. Six Wiener-family
+filters are compared: classical spatial, Fourier/frequency-domain, and four
+wavelet-domain and shearlet-domain variants using the Haar, Daubechies
+(db2/db4/db8), Meyer, and shearlet bases. These filters are applied to
+three grayscale test images of differing content: a moderate-detail natural
+photo, a dense high-frequency natural photo, and a low-detail synthetic
+pattern. Each image is corrupted by four types of additive random noise
+(Gaussian, Rayleigh, exponential, and uniform) at three controlled
+signal-to-noise ratios (5, 10, and 20 dB). Each of the 312 resulting
+combinations is scored against the known-clean source image using PSNR,
+SSIM, RMSE, an edge-based (gradient-domain) RMSE, SNR improvement, and
+transform redundancy.
+
+\vspace{0.15in}
+
+The general finding of this study is that no single filter performs best
+across every noise type and every image. Daubechies wavelet-domain Wiener
+shrinkage, particularly db8, is the strongest and safest default across
+the quantitative fidelity metrics. The Meyer wavelet, however, is the
+weakest filter on the two sharper-edged test images, yet it becomes the
+best filter specifically on the dense-texture image -- a reversal that an
+average across all three images hides. The Fourier filter is consistently
+weak across every condition tested. The shearlet filter is the most
+mathematically sophisticated and most redundant representation used in
+this study, but its $33\times$ coefficient redundancy does not translate
+into a comparable gain in fidelity over the Daubechies filters. These
+results and the qualitative differences behind them are discussed
+in more detail in the Results and Conclusions sections below.
+
+\vspace{2.0in}
+
+\begin{center}
+    {\fontsize{14}{17}\selectfont \bfseries MATHEMATICAL BACKGROUND}
+\end{center}
+
+\noindent\textbf{Noise Models}
+
+\noindent Every filter in this project removes noise only, so a noisy image
+can be modeled simply as the clean image plus additive noise,
+
+\begin{equation}
+    g(x,y) = f(x,y) + \eta(x,y)
+\end{equation}
+\eqlabel{Equation 1, Additive Noise Model (DIP Eq.\ 5-1, p.\ 318)}
+
+\noindent The intensity values of $\eta(x,y)$ follow one of several
+standard probability density functions (PDFs), and each one gives the
+noise a different shape [1].
+
+\begin{equation}
+    p(z) = \frac{1}{\sqrt{2\pi}\,\sigma} e^{-(z-\bar z)^2 / 2\sigma^2}
+\end{equation}
+\eqlabel{Equation 2, Gaussian Noise PDF (DIP Eq.\ 5-3, p.\ 319)}
+
+\noindent Gaussian noise is symmetric and bell-shaped. Most of its values
+fall close to the mean $\bar z$.
+
+\begin{equation}
+    p(z) = \frac{2}{b}(z-a)e^{-(z-a)^2/b}, \qquad z \geq a
+\end{equation}
+\eqlabel{Equation 3, Rayleigh Noise PDF (DIP Eq.\ 5-4, p.\ 320)}
+
+\noindent Rayleigh noise is skewed to one side and shifted away from zero.
+
+\begin{equation}
+    p(z) = a e^{-az}, \qquad z \geq 0
+\end{equation}
+\eqlabel{Equation 4, Exponential Noise PDF (DIP Eq.\ 5-10, p.\ 321)}
+
+\noindent Exponential noise favors small values. Its probability drops off
+quickly as the magnitude grows.
+
+\begin{equation}
+    p(z) = \frac{1}{b-a}, \qquad a \leq z \leq b
+\end{equation}
+\eqlabel{Equation 5, Uniform Noise PDF (DIP Eq.\ 5-13, p.\ 321)}
+
+\noindent Uniform noise gives equal probability to every value between $a$
+and $b$.
+
+\vspace{0.15in}
+
+\noindent\textbf{Wiener Filtering}
+
+\noindent The Wiener filter, also called the minimum mean square error
+(MMSE) filter, finds the estimate $\hat f$ of the clean image $f$ that
+minimizes
+
+\begin{equation}
+    e^2 = E\left\{ (f - \hat f)^2 \right\}
+\end{equation}
+\eqlabel{Equation 6, Mean Square Error Criterion (DIP Eq.\ 5-80, p.\ 358)}
+
+\noindent Under a few standard assumptions -- the noise is uncorrelated
+with the image, at least one of the two has zero mean, and the estimate is
+a linear function of the degraded image -- this error is minimized in the
+frequency domain by
+
+\begin{equation}
+    \hat F(u,v) = \left[ \frac{H^*(u,v) S_f(u,v)}{S_f(u,v)\,|H(u,v)|^2 + S_\eta(u,v)} \right] G(u,v)
+\end{equation}
+\eqlabel{Equation 7, Wiener (MMSE) Filter (DIP Eq.\ 5-81, p.\ 359)}
+
+\noindent Here $S_f$ and $S_\eta$ are the power spectra of the clean image
+and the noise [1]. This gain is close to 1 where the signal power is much
+larger than the noise power, and close to 0 where the noise dominates. In
+other words, the filter passes frequencies that are mostly signal and
+suppresses frequencies that are mostly noise. Every filter in this project
+uses $H=1$, since each one is meant only to remove noise and not to undo
+blur. This same signal-over-signal-plus-noise idea connects the spatial,
+frequency-domain, and wavelet/shearlet-domain filters described next.
+
+\vspace{0.1in}
+
+\noindent\textbf{The Haar Wavelet}
+
+\noindent A wavelet analysis is built from two functions: a scaling
+function $\phi$ that captures approximate, low-frequency information, and
+a wavelet function $\psi$ that captures fine, high-frequency detail [2].
+The Haar scaling function is
+
+\begin{equation}
+    \phi(x) =
+    \begin{cases}
+        1, & 0 \leq x < 1 \\
+        0, & \text{elsewhere}
+    \end{cases}
+\end{equation}
+\eqlabel{Equation 8, Haar Scaling Function, Definition 4.1 (Boggess \& Narcowich, p.\ 163)}
+
+\noindent This function represents a signal as a piecewise-constant
+approximation. The Haar wavelet is
+
+\begin{equation}
+    \psi(x) = \phi(2x) - \phi(2x-1)
+\end{equation}
+\eqlabel{Equation 9, Haar Wavelet, Definition 4.7 (Boggess \& Narcowich, p.\ 169)}
+
+\noindent and it captures the fine detail that $\phi$ misses. A signal is
+split recursively into an averaging part and a differencing part. Noise
+tends to show up as rapid, small fluctuations, so it concentrates in the
+detail coefficients rather than the averaging ones [2]. Gonzalez and Woods
+present this same idea as an orthogonal transformation matrix, used
+directly by two-dimensional image transforms (DIP Eqs.\ 7-114--7-119) [1].
+
+\vspace{0.1in}
+
+\noindent\textbf{The Daubechies Wavelets}
+
+\noindent The Daubechies wavelets are a family of compactly-supported
+orthogonal wavelets. They are built from a scaling polynomial $p(\xi)$
+that must satisfy three conditions in the frequency domain:
+
+\begin{gather}
+    p(0) = 1, \\
+    |p(\xi)|^2 + |p(\xi+\pi)|^2 = 1, \\
+    |p(\xi)| > 0 \quad \text{for } -\tfrac{\pi}{2} \leq \xi \leq \tfrac{\pi}{2}
+\end{gather}
+\eqlabel{Equations 10--12, Scaling-Polynomial Conditions (Boggess \& Narcowich, Eqs.\ 6.1--6.3, p.\ 235)}
+
+\noindent These conditions guarantee that the resulting scaling function
+and wavelet form an orthonormal basis that preserves signal energy [2].
+Each member of the family is classified by its number of vanishing
+moments $N$:
+
+\vspace{0.15in}
+
+\begin{equation}
+    \int_{-\infty}^{\infty} x^k\, \psi_N(x)\, dx = 0, \qquad k = 0, \ldots, N-1
+\end{equation}
+\eqlabel{Equation 13, Daubechies Vanishing Moments (Boggess \& Narcowich, Prop.\ 6.1, Eq.\ 6.10)}
+
+\noindent A higher $N$ means the wavelet ignores more of the low-order,
+smooth structure in a signal and responds only to higher-order variation,
+such as edges and noise. This comes at the cost of a longer filter and a
+wavelet that is smoother but less localized in space [2]. MATLAB's
+\texttt{dbN} naming is exactly this $N$, so the \texttt{db2}/\texttt{db4}/
+\texttt{db8} filters compared in this project sweep increasingly smooth,
+increasingly long members of the same family.
+
+\vspace{0.1in}
+
+\noindent\textbf{The Meyer Wavelet}
+
+\noindent Unlike Haar and Daubechies, the Meyer wavelet is built directly
+in the frequency domain. It is infinitely differentiable, but this comes
+at the cost of not having compact support in time [3]. Its Fourier
+transform is supported on a compact, band-limited interval,
+
+\begin{equation}
+    \mathrm{supp}(\hat\psi) = \left(-\tfrac{8\pi}{3}, -\tfrac{2\pi}{3}\right) \cup \left(\tfrac{2\pi}{3}, \tfrac{8\pi}{3}\right)
+\end{equation}
+\eqlabel{Equation 14, Meyer Wavelet Frequency Support (Heijmans, p.\ 77)}
+
+\noindent so the wavelet acts as a smooth band-pass filter at each scale.
+This is different from Haar, which is sharply localized in space but has
+no limit on its frequency content [3]. MATLAB's \texttt{dmey} wavelet,
+used by the project's \texttt{meyer} filter method, is a discrete FIR
+approximation of this true Meyer wavelet. This is the standard practical
+substitute, since the true Meyer wavelet has no finite-length filter
+representation.
+
+\vspace{0.1in}
+
+\noindent\textbf{Shearlets}
+
+\noindent Shearlets extend wavelets with an extra shear parameter. This
+lets them represent directional, anisotropic features such as edges and
+curves, which ordinary wavelets handle poorly [4]. The discrete shearlet
+system used in practice is
+
+\begin{equation}
+    SH(\psi) = \left\{ \psi_{j,k,m} = 2^{\frac34 j}\,\psi(S_k A_{2^j}\cdot - m) : j,k\in\mathbb Z,\ m\in\mathbb Z^2 \right\}
+\end{equation}
+\eqlabel{Equation 15, Discrete Shearlet System, Definition 8 (Kutyniok \& Labate, p.\ 24)}
+
+\noindent Here scale $j$ controls resolution, shear $k$ controls
+orientation, and position $m$ controls location. Unlike a wavelet
+coefficient, each shearlet coefficient is tied to a direction as well as a
+scale and a position. Kutyniok and Labate show that systems built this way
+form a \emph{Parseval frame} [4], meaning the representation is redundant
+but still numerically stable, unlike the critically-sampled wavelet bases
+above. This redundancy is the reason the \texttt{shearlet} filter has such
+a large coefficient count in the Results section. The shearlet engine used
+in this project, ShearLab 3D, implements this transform and documents the
+per-subband RMS values used to normalize noise variance across scales and
+shears [5].
+
+\vspace{0.1in}
+
+\noindent\textbf{The Gibbs Phenomenon}
+
+\noindent Approximating a signal that has a discontinuity with a finite
+sum of smooth basis functions -- a truncated Fourier series, or a
+wavelet/shearlet expansion with coefficients thresholded or shrunk -- does
+not converge uniformly near that discontinuity. Instead, the partial sum
+overshoots and undershoots just before and after the jump, producing
+oscillatory ``ringing.'' For a sawtooth-type function with a jump
+discontinuity, Boggess and Narcowich show that the overshoot at the
+partial sum's first critical point past the jump converges to a fixed,
+nonzero amount as more terms are added, rather than shrinking to zero:
+
+\begin{equation}
+    \lim_{N\to\infty} g_N(\xi_N) = 2\int_0^\pi \frac{\sin x}{x}\,dx - \pi \approx 0.562
+\end{equation}
+\eqlabel{Equation 16, Gibbs Overshoot (Boggess \& Narcowich, Example 1.9 / Exercise 32, pp.\ 51--52, 88--89)}
+
+\noindent The overshoot's height stays roughly constant as $N$ grows --
+only its width shrinks [2]. Gonzalez and Woods describe the same effect in
+a transform-coding context: truncating or quantizing a transform's
+high-frequency coefficients causes boundary discontinuities to take on
+erroneous values, visible in images as blocking/ringing artifacts [1]. The
+same mechanism applies directly to the wavelet- and shearlet-domain Wiener
+shrinkage used in this project: shrinking a coefficient toward zero is
+itself a form of truncating the expansion, so sharp edges in the test
+images are expected to produce ringing in the reconstructed output -- the
+artifact observed throughout the Results section below.
+
+\vspace{0.1in}
+
+\noindent\textbf{Wiener Filtering Methods}
+
+\noindent \emph{Classical (spatial) Wiener filtering.} This filter uses the
+local mean $\bar z_{S_{xy}}$ and local variance $\sigma_{S_{xy}}^2$ of a
+neighborhood $S_{xy}$ around each pixel, along with the global noise
+variance $\sigma_\eta^2$:
+
+\begin{equation}
+    \hat f(x,y) = g(x,y) - \frac{\sigma_\eta^2}{\sigma_{S_{xy}}^2}\Big[ g(x,y) - \bar z_{S_{xy}} \Big]
+\end{equation}
+\eqlabel{Equation 17, Adaptive Local Noise-Reduction Filter (DIP Eq.\ 5-32, p.\ 336)}
+
+\noindent Near edges, where the local variance is high, the filter leaves
+the pixel almost unchanged. In flat regions, it pulls the pixel toward the
+local average [1]. This is exactly what MATLAB's \texttt{wiener2} does,
+and it is called directly by the project's \texttt{classical} filter
+method.
+
+\emph{Fourier (frequency-domain) Wiener filtering.} Setting $H=1$ in Eq.\ 7
+gives
+
+\begin{equation}
+    \hat F(u,v) = \frac{S_f(u,v)}{S_f(u,v) + S_\eta(u,v)}\, G(u,v)
+\end{equation}
+\eqlabel{Equation 18, Denoising-Only Wiener Filter ($H=1$ case of DIP Eq.\ 5-81)}
+
+\noindent The project's \texttt{fourier} filter method implements this
+directly on the image's Fourier spectrum. It estimates $S_f$ and $S_\eta$
+from the noisy periodogram.
+
+\emph{Wavelet-domain and shearlet-domain Wiener shrinkage.} Instead of the
+hard or soft thresholding common in the denoising literature, this project
+applies the same gain to \emph{each subband coefficient} in each transform
+domain (Haar, Daubechies, Meyer, shearlet):
+
+\begin{equation}
+    \gamma(x,y) = \frac{\max\big(\sigma_S^2(x,y) - \sigma_\eta^2,\ 0\big)}{\max\big(\sigma_S^2(x,y) - \sigma_\eta^2,\ 0\big) + \sigma_\eta^2}, \qquad c_{\text{out}}(x,y) = \gamma(x,y)\, c(x,y)
+\end{equation}
+\eqlabel{Equation 19, Empirical Subband Wiener Gain (project implementation)}
+
+\noindent Here $\sigma_S^2$ is a locally-estimated signal variance that
+stands in for $S_f$. This is the same signal-over-signal-plus-noise gain
+as Eq.\ 18, just applied coefficient by coefficient instead of globally.
+For shearlets, $\sigma_\eta^2$ is also scaled per subband by ShearLab's
+own calibration factor, since shearlet subbands are not unit-norm [5]. In
+every case, the global noise variance is estimated blindly, using
+Donoho's median-absolute-deviation estimator on the finest-level detail
+coefficients.
+
+\vspace{0.1in}
+
+\noindent\textbf{Evaluation Metrics}
+
+\noindent\emph{MSE and RMSE.} For a clean reference image $f$ and an
+estimate $\hat f$, the root-mean-square error is
+
+\begin{equation}
+    e_{\mathrm{rms}} = \left[ \frac{1}{MN} \sum_{x=0}^{M-1}\sum_{y=0}^{N-1} \big[\hat f(x,y) - f(x,y)\big]^2 \right]^{1/2}
+\end{equation}
+\eqlabel{Equation 20, Root-Mean-Square Error (DIP Eq.\ 8-10, p.\ 548)}
+
+\noindent This measures the average pixel-wise reconstruction error, where
+a lower value is better [1]. This project computes it two ways: directly
+on pixel intensities (RMSE/MSE), and on each image's gradient-magnitude
+map (Gradient RMSE), to separate edge preservation from overall intensity
+accuracy.
+
+\emph{SNR and SNR improvement.}
+
+\begin{equation}
+    \mathrm{SNR_{ms}} = \frac{\sum_{x,y} \hat f(x,y)^2}{\sum_{x,y}\big[\hat f(x,y) - f(x,y)\big]^2}
+\end{equation}
+\eqlabel{Equation 21, Mean-Squared SNR (DIP Eq.\ 8-11, p.\ 548)}
+
+\noindent This expresses signal strength relative to the residual error,
+where a higher value is better [1]. In decibel form,
+$10\log_{10}(P_{\text{signal}}/P_{\text{noise}})$, this is how the
+benchmark script reports the SNR improvement from the noisy input to the
+denoised output.
+
+\emph{PSNR.} MATLAB's \texttt{psnr} function, called directly by the
+benchmark script, defines
+
+\begin{equation}
+    \mathrm{PSNR} = 10\log_{10}\left( \frac{\mathrm{peakval}^2}{\mathrm{MSE}} \right)
+\end{equation}
+\eqlabel{Equation 22, Peak Signal-to-Noise Ratio (MATLAB \texttt{psnr} documentation)}
+
+\noindent This is the same error as the RMSE above, expressed in decibels
+relative to the largest possible pixel value. Since this project's images
+are normalized to $[0,1]$, $\mathrm{peakval}=1$ [7].
+
+\emph{SSIM.} Rather than measuring raw pixel error, the structural
+similarity index compares the local luminance, contrast, and structure of
+two aligned image patches $x,y$:
+
+\begin{equation}
+    \mathrm{SSIM}(x,y) = \frac{(2\mu_x\mu_y+C_1)(2\sigma_{xy}+C_2)}{(\mu_x^2+\mu_y^2+C_1)(\sigma_x^2+\sigma_y^2+C_2)}
+\end{equation}
+\eqlabel{Equation 23, SSIM Index (Wang et al., Eq.\ 13)}
+
+\noindent Here $\mu,\sigma$ are local means and standard deviations,
+$\sigma_{xy}$ is their cross-covariance, and $C_1,C_2$ are small constants
+added to avoid instability [6]. SSIM ranges from $-1$ to $1$, where $1$
+means the images are identical. Unlike PSNR and RMSE, it is designed to
+track structural distortion rather than only pixel-by-pixel error. This is
+exactly the formula implemented by MATLAB's \texttt{ssim} function [8].
+
+\vspace{0.25in}
+
+\begin{center}
+    {\fontsize{14}{17}\selectfont \bfseries PROCEDURE}
+\end{center}
+
+\noindent\textbf{Source Images}
+
+\noindent The three grayscale test images used in this project are drawn
+from the Gonzalez \& Woods DIP textbook's companion image set [1], chosen
+to span a range of image content rather than testing every filter on a
+single kind of scene. \texttt{cameraman} (256$\times$256) is a natural
+photograph of moderate detail; \texttt{crowd} (512$\times$512) is a
+natural photograph with dense, high-frequency texture; and
+\texttt{original\_pattern} (256$\times$256) is a synthetic geometric
+pattern with low, structured detail. All three were confirmed to be
+single-channel, 8-bit grayscale before any noise was added.
+
+\noindent\textbf{Noisy Image Generation}
+
+\noindent Each clean source image is corrupted by a noise-generation
+script following the additive model of Eq.\ 1, using four of the noise
+distributions introduced above -- Gaussian, Rayleigh, exponential, and
+uniform (Eqs.\ 2--5) -- plus an untouched clean copy kept as a fifth,
+identity condition. An earlier version of this benchmark also generated a
+separate ``white'' noise type, but it was produced by the same
+\texttt{randn} call as \texttt{gaussian} and was therefore a redundant
+duplicate, so it was removed. Each noise type is generated at three
+target signal-to-noise ratios -- 5, 10, and 20 dB, using the SNR
+definition of Eq.\ 21 -- spanning a heavily corrupted input to a mildly
+corrupted one. Because the relationship between a given PDF's parameters
+and the resulting SNR has no simple closed form, the noise amplitude at
+each target is found by a bisection search on the noise's RMS scale
+rather than a closed-form scale factor; this was confirmed to hit every
+target to within $10^{-7}$ dB. The noisy output is clipped to $[0,1]$ and
+written as an image file. A manifest generated alongside the noisy images
+records every (source image, noise type, output location, target SNR,
+achieved SNR) tuple produced this way, 39 rows in total: 3 images $\times$
+(1 clean copy + 4 noise types $\times$ 3 SNR levels).
+
+\vspace{0.15in}
+
+\noindent\textbf{Filter Implementation}
+
+\noindent A single dispatcher function implements the six compared
+methods. The \texttt{classical} method calls MATLAB's
+built-in \texttt{wiener2} function [9] directly, which implements the
+adaptive local filter of Eq.\ 17. The \texttt{fourier} method implements
+Eq.\ 18 directly on the image's Fourier spectrum, estimating $S_f$ and
+$S_\eta$ from the noisy periodogram. The \texttt{haar}, \texttt{daubechies},
+and \texttt{meyer} methods decompose the image with MATLAB's Wavelet
+Toolbox \texttt{dwt2}/\texttt{idwt2} functions [10], apply the subband
+Wiener gain of Eq.\ 19 to every coefficient, and reconstruct with
+\texttt{idwt2}; \texttt{daubechies} is swept across orders 2, 4, and 8
+(\texttt{db2}/\texttt{db4}/\texttt{db8}) as three separate result rows.
+The decomposition level is fixed at 4 for every wavelet method, a choice
+justified post-hoc by a one-off sensitivity check, described further in
+the Results section, that sweeps each wavelet across its minimum and
+maximum feasible decomposition levels. The one exception is \texttt{meyer},
+which uses MATLAB's \texttt{dmey} wavelet -- the discrete FIR
+approximation to the true Meyer wavelet discussed above -- whose
+102-tap length limits \texttt{wmaxlev} to level 1 on the two
+256$\times$256 images and level 2 on \texttt{crowd}, so \texttt{meyer} is
+never compared to the other four wavelets at a matched decomposition
+depth anywhere in this study. The \texttt{shearlet} method applies the
+same subband gain using ShearLab 3D [5], a third-party shearlet transform
+toolbox vendored in this repository under its original GPLv3 license,
+with the noise variance additionally rescaled per subband by ShearLab's
+own calibration factor, since shearlet subbands are not unit-norm. In
+every wavelet- and shearlet-domain case the global noise variance is
+estimated blindly, using Donoho's median-absolute-deviation estimator on
+the finest-level detail coefficients; an oracle, clean-reference variance
+estimate is also implemented but reserved for a one-off sanity check
+rather than used in the main benchmark. Every method clips its output to
+$[0,1]$ and returns an \texttt{info} struct recording the noise variance
+used, elapsed time, transform engine, coefficient count, coefficient
+memory, and redundancy; \texttt{shearlet} raises an error immediately if
+ShearLab is not found on the MATLAB path, rather than silently falling
+back to an approximation.
+
+\vspace{0.15in}
+
+\noindent\textbf{Benchmark Execution}
+
+\noindent The benchmark script loops over every row of the noise manifest
+and runs all six filter methods on each -- eight result rows per manifest
+row once \texttt{daubechies} is expanded into its three orders -- for 312
+total (image, noise type, SNR, filter) combinations. Each denoised output
+is scored against its known-clean source using PSNR (Eq.\ 22) [7], SSIM
+(Eq.\ 23) [8], RMSE computed both on pixel intensities and on each
+image's gradient-magnitude map (Eq.\ 20), and SNR improvement (Eq.\ 21).
+Transform redundancy, a structural property of the (method, image size)
+pair rather than a per-run measurement, is recorded alongside wall-clock
+time and coefficient memory, though the latter two are excluded from
+this report's analysis for the reasons given in the Results section.
+Every per-run denoised image is saved to disk, and a clean/noisy/
+all-methods comparison montage is generated for each (image, noise type,
+SNR) condition. All 312 result rows are collected into a single
+tabulated results dataset, the source for every table in the Results
+section below. A failed filter call -- for example, a missing toolbox --
+is caught, logged as a warning, and skipped for that row rather than
+aborting the run.
+
+\vspace{0.25in}
+
+\begin{center}
+    {\fontsize{14}{17}\selectfont \bfseries RESULTS}
+\end{center}
+
+\noindent The subsections below summarize the quantitative and
+qualitative findings computed directly from the full benchmark results
+dataset described in the Procedure section above.
+
+\vspace{0.15in}
+
+\noindent\textbf{Representative Comparison Montages (SNR = 10 dB)}
+
+\noindent Figures 1--12 below show the clean/noisy/all-methods comparison
+montage for every (image, noise type) pair at the middle tested SNR of
+10 dB, one full-width figure per pair for legibility, for reference
+alongside the discussion that follows. Each montage is the same format
+produced by the benchmark script: the clean source, the noisy input, and
+the output of all 8 filter variants, side by side. The
+remaining SNR conditions (5 dB and 20 dB) and the untouched clean
+condition for every image/noise pair are not reproduced here for space,
+but are included among the image files submitted alongside this report.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{cameraman_gaussian_snr10_compare.png}
+\caption*{Figure 1: \texttt{cameraman}, Gaussian noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{cameraman_rayleigh_snr10_compare.png}
+\caption*{Figure 2: \texttt{cameraman}, Rayleigh noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{cameraman_exponential_snr10_compare.png}
+\caption*{Figure 3: \texttt{cameraman}, exponential noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{cameraman_uniform_snr10_compare.png}
+\caption*{Figure 4: \texttt{cameraman}, uniform noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{crowd_gaussian_snr10_compare.png}
+\caption*{Figure 5: \texttt{crowd}, Gaussian noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{crowd_rayleigh_snr10_compare.png}
+\caption*{Figure 6: \texttt{crowd}, Rayleigh noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{crowd_exponential_snr10_compare.png}
+\caption*{Figure 7: \texttt{crowd}, exponential noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{crowd_uniform_snr10_compare.png}
+\caption*{Figure 8: \texttt{crowd}, uniform noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{original_pattern_gaussian_snr10_compare.png}
+\caption*{Figure 9: \texttt{original\_pattern}, Gaussian noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{original_pattern_rayleigh_snr10_compare.png}
+\caption*{Figure 10: \texttt{original\_pattern}, Rayleigh noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{original_pattern_exponential_snr10_compare.png}
+\caption*{Figure 11: \texttt{original\_pattern}, exponential noise, SNR = 10 dB.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth]{original_pattern_uniform_snr10_compare.png}
+\caption*{Figure 12: \texttt{original\_pattern}, uniform noise, SNR = 10 dB.}
+\end{figure}
+
+\noindent\textbf{PSNR}
+
+\noindent Averaged across every noise type and image, the ranking is
+db8 $>$ db4 $>$ db2 $>$ classical $\approx$ haar $>$ shearlet $>$ meyer $>$
+fourier, with Daubechies (any order) the safest single choice across all
+three images and Fourier the only filter that places in the bottom two on
+every image (the complete, un-averaged PSNR value for every
+image/noise-type/SNR combination and every filter is given in
+Tables 1--3). This aggregate hides an
+image-specific reversal, however: db8 wins or ties on \texttt{cameraman}
+and \texttt{original\_pattern} (Figures 1--4 and 9--12), but \emph{Meyer}
+wins outright on \texttt{crowd} (Figures 5--8). As the Decomposition Level
+Sensitivity discussion below shows, Meyer's losses on the other two images
+are mostly an artifact of a shallower decomposition depth, but its win on
+\texttt{crowd} survives a matched-depth comparison and so appears to be a
+genuine property of the basis. Meyer's PSNR also swings by roughly 3 dB
+from image to image -- by far the largest such swing of any filter --
+while the noise-type spread within a single image is comparatively small
+(0.3--1.0 dB), so image content matters far more than noise distribution
+for PSNR.
+
+\input{report/tables/psnr_tables}
+
+\noindent\textbf{SSIM}
+
+\noindent SSIM produces nearly the same aggregate ranking as PSNR, with
+db8 again on top and Fourier at the bottom, but Meyer's \texttt{crowd}
+reversal is only a near-tie with db8 rather than an outright win, so the
+two metrics partially disagree on how dramatic that reversal actually is
+(the complete per-combination SSIM values are given in Tables 4--6).
+Meyer still has the largest image-to-image variance
+of any filter under this metric. The synthetic \texttt{original\_pattern}
+image is uniformly harder for every filter under SSIM (0.19--0.28) than
+either natural photograph -- a content effect that PSNR did not show
+nearly as starkly -- and several secondary rank reversals among classical,
+haar, and shearlet appear specifically on \texttt{crowd} as well.
+
+\input{report/tables/ssim_tables}
+
+\noindent\textbf{RMSE / Gradient RMSE}
+
+\noindent Edge preservation, measured with the gradient-domain RMSE
+(lower is better), reproduces the same db8-best,
+Meyer-reverses-on-\texttt{crowd} pattern. It also surfaces a
+disagreement that PSNR alone does not: Meyer beats Fourier on PSNR on
+every \texttt{cameraman}/\texttt{original\_pattern} condition, yet Fourier
+beats Meyer on gradient RMSE on those same conditions, meaning Meyer
+achieves lower average pixel error while simultaneously blurring edges
+more -- exactly the smoothing-versus-edges trade-off this metric was added
+to catch. Shearlet shows a milder version of the same trade-off, ranking
+better on PSNR than on gradient RMSE relative to classical and haar.
+Exponential noise is consistently the hardest noise type for edge
+preservation, across every filter. The complete, un-averaged pixel-domain
+RMSE value ($\sqrt{\mathrm{OutputMSE}}$) for every image/noise-type/SNR
+combination and every filter is given in Tables 7--9, for direct
+comparison against the gradient-domain numbers discussed above.
+
+\input{report/tables/rmse_tables}
+
+\noindent\textbf{SNR Improvement}
+
+\noindent db8 again wins the all-conditions aggregate for SNR improvement,
+and Meyer reproduces its \texttt{crowd} reversal so strongly that its
+\texttt{crowd} average is the single highest method-average recorded
+anywhere in this study (the complete per-combination values are given in
+Tables 10--12). Breaking the
+results out by input SNR level reveals a reversal unique to this metric:
+shearlet overtakes db8 once the input is only mildly noisy (20 dB), even
+though db8 remains better when the input is heavily corrupted (5 dB) --
+shearlet simply degrades more slowly as the input SNR rises. Across the
+whole dataset, the input SNR level is the dominant driver of absolute
+improvement, more so than either noise type or image content, and
+exponential noise consistently yields the smallest improvement of the four
+types tested.
+
+\input{report/tables/snr_improvement_tables}
+
+\noindent\textbf{Redundancy}
+
+\noindent Redundancy is a deterministic structural property of the
+(method, image size) pair alone, confirmed to have zero variance within
+every image/method group regardless of noise realization. Classical,
+Fourier, and Haar are all
+exactly critically sampled ($1.0\times$); Daubechies grows mildly and
+monotonically with order ($1.02$--$1.24\times$); Meyer is moderately
+overcomplete ($1.70$--$1.93\times$, a consequence of its FFT-based
+construction); and shearlet sits in its own regime at $33\times$. There is
+no positive correlation between redundancy and PSNR across the eight
+methods in this dataset (Pearson $r\approx+0.16$ including shearlet,
+$-0.17$ excluding it): db8 delivers a larger PSNR gain over classical
+($+0.71$ dB) at $1.16\times$ the coefficient count than shearlet does
+($+0.28$ dB at $33\times$ the coefficient count), so the extra redundancy
+does not buy a measurable fidelity advantage here. Execution time and
+coefficient memory were also recorded per run but are excluded from this
+analysis, since the \texttt{shearlet} method calls out to the third-party
+ShearLab 3D toolbox and its measured cost is confounded with that
+library's own overhead in a way this benchmark cannot cleanly separate
+from the underlying algorithm.
+
+\vspace{0.15in}
+
+\noindent\textbf{Decomposition Level Sensitivity}
+
+\noindent A one-off sensitivity check compares three decomposition-level
+conditions for every wavelet method: level 1 (the minimum), level 4 (the
+default used throughout the rest of this study), and each wavelet's own
+true maximum level per \texttt{wmaxlev} for that image size (haar: 8--9,
+db2: 6--7, db4: 5--6, db8: 4--5, meyer: 1--2). For haar, db2, db4, and db8,
+level 4 outperforms both level 1 and the per-wavelet maximum on every one
+of the three test images; going past level 4 very slightly hurts PSNR and
+SSIM ($\sim$0.02--0.1 dB) rather than helping, so the fixed choice of
+level 4 used throughout this study is empirically justified rather than
+arbitrary. Meyer is the outlier: its own maximum level -- 1 on
+\texttt{cameraman} and \texttt{original\_pattern}, 2 on \texttt{crowd} --
+is far below the level $\sim$4 that is optimal for the other four
+wavelets, so Meyer is never compared to them at a matched depth anywhere
+in this study, including the default-level results discussed above. At a
+matched level 1, Meyer is statistically tied with db8 on \texttt{cameraman}
+and \texttt{original\_pattern} (versus losing by 2.5 dB and 1.7 dB,
+respectively, at the default level), so most of Meyer's apparent weakness
+on those two images turns out to be a decomposition-depth artifact rather
+than a property of the Meyer basis itself. On \texttt{crowd}, however,
+Meyer still narrowly beats db8 at matched level 1 by about the same tiny
+margin it does at the default level, so that particular reversal appears
+to be a genuine basis effect.
+
+\vspace{0.15in}
+
+\noindent\textbf{Qualitative / Visual Observations}
+
+\noindent Manual review of the comparison montages adds detail that the
+quantitative metrics alone do not fully capture. Ringing, plausibly the Gibbs
+phenomenon discussed in the Mathematical Background, is pervasive across
+every wavelet-family filter and is far more visually obvious than the
+PSNR/SSIM numbers suggest; this makes the wavelet methods better suited to
+preserving low-contrast detail than to reconstructing high-contrast edges
+cleanly, visible directly on \texttt{cameraman} (Figures 1--4), where the
+wavelet-domain filters (db8, Meyer, shearlet) are the only methods able to
+recover background building detail at the lowest tested SNR, despite not
+standing out on pixel-wise metrics there.
+
+Shearlet has the best edge preservation of any filter in this study, but
+at the cost of pervasive ringing: across nearly every condition reviewed
+it produces the sharpest, most faithful edges on the main subject, wrapped
+in radial ringing that obscures background detail, taking on a distinctly
+circular pattern on \texttt{original\_pattern} specifically (Figures
+9--12). The
+Daubechies family's strong quantitative scores hide a related visual cost
+-- db2 and db4 show Haar-like blocky artifacts at a smaller block size,
+while db8 trades those blocks for finer-pitch horizontal and vertical
+ringing concentrated around high-contrast edges, a trade-off invisible in
+the PSNR/SSIM tables above. Haar is the visually weakest wavelet at every
+SNR level, consistently producing blocky artifacts that destroy fine
+detail, and is the only filter where this blockiness remains obvious even
+at high input SNR. Classical is the most visually consistent filter across
+all conditions, behaving as a straightforward smoothing filter that trades
+fine detail for noise suppression rather than introducing ringing or
+blocking, and it is particularly competitive with Meyer on \texttt{crowd}
+(Figures 5--8), where both restore crowd-member edges and detail well. Fourier
+and Meyer behave similarly overall, but Meyer preserves edges slightly
+better while Fourier is blurrier with less artifacting -- consistent with
+the quantitative finding above that Fourier edges out Meyer on gradient
+RMSE despite Meyer's better PSNR.
+
+Meyer's quantitative win on \texttt{crowd} is visually confirmed: on that
+dense-texture image, Meyer and db8 best preserve both individual
+crowd-member edges and fine detail while removing grainy noise texture,
+matching the PSNR/SSIM/SNR-improvement reversal already noted above.
+Rayleigh noise looks visually indistinguishable from Gaussian noise on
+every image reviewed, consistent with the small noise-type spread already
+found in every quantitative metric. Finally, at high input SNR most
+filters converge visually, with Haar (still visibly blocky) and classical
+(still visibly blurred relative to the sharper wavelet/shearlet outputs)
+the two exceptions -- the visual differentiation between methods is far
+more pronounced at low SNR than at high SNR.
+
+\vspace{0.25in}
+
+\begin{center}
+    {\fontsize{14}{17}\selectfont \bfseries CONCLUSIONS}
+\end{center}
+
+\noindent The clearest conclusion of this study is that the best filter
+is a function of image content, not a single universal winner. For
+general-purpose content -- a moderate-detail photograph such as
+\texttt{cameraman}, or a low-detail synthetic pattern such as
+\texttt{original\_pattern} -- Daubechies wavelet-domain Wiener shrinkage
+is the recommended default, and specifically db8, or db4 if a shorter
+filter with less ringing is preferred. It is best or near-best on every
+quantitative metric (PSNR, SSIM, RMSE, SNR improvement) on both of those
+images, and carries only a modest redundancy overhead ($1.02$--$1.24\times$)
+to get there. Dense, high-frequency-texture content is the one case where
+this recommendation reverses: on \texttt{crowd}, Meyer's smooth,
+well-localized frequency response outright wins on PSNR, gradient RMSE,
+and SNR improvement, and the decomposition-level sensitivity check
+confirms this specific win holds even at a matched decomposition level,
+so it is a genuine property of the Meyer basis rather than an artifact of
+giving it an easier comparison. Meyer's apparent weakness on the other
+two images is largely such an artifact in the other direction, however:
+its discrete FIR approximation cannot exceed decomposition level 1 on
+those image sizes, versus roughly level 4 for the other wavelets, and at
+a matched level 1 it is statistically tied with db8 there rather than
+clearly worst. Meyer is therefore recommended specifically for dense or
+textured image content, with that depth caveat in mind, rather than
+dismissed as broadly weak.
+
+Noise type is a secondary consideration next to image content: within a
+fixed image, the filter ranking is largely stable across the four noise
+distributions tested (Gaussian, Rayleigh, exponential, and uniform), so
+the content-driven recommendations above hold regardless of which of the
+four corrupted the input. Input SNR is a more consequential second axis --
+Daubechies is the better choice when the input is heavily corrupted (low
+SNR), while shearlet's more slowly degrading SNR improvement makes it
+competitive specifically at high input SNR (mildly noisy inputs), despite
+its much higher coefficient redundancy ($33\times$).
+
+Fourier (global frequency-domain) Wiener filtering is not recommended
+under any tested condition; it is uniformly dominated by the classical
+spatial filter on quality. Shearlet is theoretically well-motivated --
+directional sensitivity and Parseval-frame overcompleteness are real
+advantages on paper -- but that motivation is not borne out by this
+benchmark's results: it shows no measurable fidelity advantage over db8
+despite $33\times$ the coefficient redundancy. The per-subband calibration
+caveat discussed above is a possible confound worth revisiting before
+ruling shearlet out entirely, but as implemented here it is not justified
+over the much cheaper Daubechies filters for any image or noise type
+tested.
+
+Finally, gradient RMSE and PSNR disagree specifically for Meyer and
+Fourier, a reminder that no single scalar metric captures ``denoising
+quality.'' The choice of filter should ultimately be informed by which
+failure mode -- residual noise or over-smoothed edges -- matters more for
+the downstream use of the image, in addition to the image-content and
+input-SNR guidance above.
+
+\vspace{0.25in}
+
+\begin{center}
+    {\fontsize{14}{17}\selectfont \bfseries REFERENCES}
+\end{center}
+
+\noindent [1] R. C. Gonzalez and R. E. Woods, \textit{Digital Image
+Processing}, 4th ed. Upper Saddle River, NJ: Pearson, 2018. (Source of the
+three test images used in this project, renamed here to
+\texttt{cameraman}, \texttt{crowd}, and \texttt{original\_pattern} for
+brevity: Figures 2.22(b) and 2.22(c) and Figure 5.3, respectively, from
+the textbook's companion image set.)\par\vspace{0.5\baselineskip}
+
+\noindent [2] A. Boggess and F. J. Narcowich, \textit{A First Course in
+Wavelets with Fourier Analysis}, 2nd ed. Hoboken, NJ: John Wiley \& Sons,
+2009.\par\vspace{0.5\baselineskip}
+
+\noindent [3] H. J. A. M. Heijmans, ``Discrete Wavelets and Multiresolution
+Analysis,'' in \textit{Wavelets: An Elementary Treatment of Theory and
+Applications}, T. H. Koornwinder, Ed. Singapore: World Scientific, 1993,
+pp.\ 49--79.\par
+\noindent Available: \url{https://ir.cwi.nl/pub/2282/2282D.pdf}\par\vspace{0.5\baselineskip}
+
+\noindent [4] G. Kutyniok and D. Labate, ``Introduction to Shearlets,'' in
+\textit{Shearlets: Multiscale Analysis for Multivariate Data}, G. Kutyniok
+and D. Labate, Eds. Boston: Birkh\"auser, 2012, pp.\ 1--38.\par
+\noindent Available: \url{https://www.math.uh.edu/~dlabate/SHBookIntro.pdf}\par\vspace{0.5\baselineskip}
+
+\noindent [5] G. Kutyniok, W.-Q. Lim, and R. Reisenhofer, ``ShearLab 3D:
+Faithful Digital Shearlet Transforms Based on Compactly Supported
+Shearlets,'' \textit{ACM Transactions on Mathematical Software}, vol.\ 42,
+no.\ 1, Article 5, 2016. (The corresponding software, ShearLab 3D v1.1, is
+vendored in this project's codebase under its original GPLv3 license, and
+is the third-party toolbox used by the project's \texttt{shearlet} filter
+method.)\par\vspace{0.5\baselineskip}
+
+\noindent [6] Z. Wang, A. C. Bovik, H. R. Sheikh, and E. P. Simoncelli,
+``Image Quality Assessment: From Error Visibility to Structural
+Similarity,'' \textit{IEEE Transactions on Image Processing}, vol.\ 13, no.\
+4, pp.\ 600--612, Apr.\ 2004.\par\vspace{0.5\baselineskip}
+
+\noindent [7] MATLAB, ``psnr.''\par
+\noindent Available: \url{https://www.mathworks.com/help/images/ref/psnr.html}\par\vspace{0.5\baselineskip}
+
+\noindent [8] MATLAB, ``ssim.''\par
+\noindent Available: \url{https://www.mathworks.com/help/images/ref/ssim.html}\par\vspace{0.5\baselineskip}
+
+\noindent [9] MATLAB, ``wiener2.''\par
+\noindent Available: \url{https://www.mathworks.com/help/images/ref/wiener2.html}\par\vspace{0.5\baselineskip}
+
+\noindent [10] MATLAB, ``dwt2.'' (Wavelet Toolbox; the project's filter
+implementation also uses the related \texttt{idwt2} and \texttt{wmaxlev}
+functions from the same toolbox family.)\par
+\noindent Available: \url{https://www.mathworks.com/help/wavelet/ref/dwt2.html}\par
+
+\vspace{0.5in}
+
+\begin{center}
+    {\fontsize{14}{17}\selectfont \bfseries AI USAGE}
+\end{center}
+
+\noindent It is important to note the use of AI in the completion of this report. It was involved in the generation of the test bench (\texttt{weiner\_benchmark.m}) and was used in document formatting, specifically for the mathematical background. 
+
+\end{document}

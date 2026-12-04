@@ -1,0 +1,22 @@
+# wiener_benchmark_results.csv now lives inside images/figures/, covered below.
+images/denoised/
+wiener_benchmark_oracle_vs_blind.csv
+
+# MATLAB
+*.asv
+*.m~
+
+# macOS
+.DS_Store
+
+# LaTeX build artifacts (see Justfile `just build`/`just clean`)
+report/build/
+
+# Third-party toolboxes that are NOT vendored (license registration /
+# no declared license / local mex build) -- see third_party/README.md.
+# ShearLab3Dv11 IS vendored (GPLv3) and is intentionally not ignored.
+third_party/CurveLab*/
+third_party/nsct_toolbox/
+third_party/Nonsubsampled-Contourlet-Toolbox/
+third_party/curvelet_first_generation/
+textbooks/
